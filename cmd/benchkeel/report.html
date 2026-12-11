@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Benchkeel · Performance comparison</title>
+<style>
+:root{color-scheme:light;--ink:#20273e;--muted:#535e74;--edge:#d6d6e3;--paper:#fff;--bg:#f2f1f7;--blue:#2d658a;--rust:#b95136;font:15px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}[hidden]{display:none!important}body,h1,h2,h3,p,dl,dd{margin:0}
+header{background:#272644;color:white;padding:.9rem max(1.15rem,calc((100% - 1250px)/2));font-size:1.15rem;font-weight:720}
+main{width:min(1290px,100%);margin:auto;padding:1.55rem 1.1rem 2rem}
+h1{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.16;letter-spacing:-.03em;overflow-wrap:anywhere}
+h2{font-size:1.16rem}h3{font-size:1rem}
+.eyeline{color:var(--muted);margin-bottom:.23rem;font-size:.86rem}
+.summary{margin:1.05rem 0;display:flex;gap:.7rem 1.3rem;align-items:baseline;flex-wrap:wrap;padding:.72rem 1rem;background:#e4e8f7;border-left:4px solid #52659c}
+.summary[data-status=regression]{background:#f9e6de;border-color:var(--rust)}
+.summary[data-status=improvement]{background:#e1edf5;border-color:var(--blue)}
+.summary strong{font-size:1.1rem} .muted{color:var(--muted);font-size:.87rem}
+.frame{background:var(--paper);border:1px solid var(--edge);min-width:0}
+.head{padding:.76rem 1rem;border-bottom:1px solid var(--edge);display:flex;justify-content:space-between;align-items:center;gap:.65rem;flex-wrap:wrap}
+.box{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:.9rem;margin-bottom:.85rem}
+.content{padding:.8rem 1rem}.scroll{overflow:auto}
+canvas{display:block;width:100%;height:auto}.plot{padding:.6rem .9rem .3rem}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:.85rem}
+th,td{padding:.4rem .36rem;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+th{color:var(--muted);text-align:left}.numbers{font-variant-numeric:tabular-nums}
+td[data-status=differs]{color:#943a2a;font-weight:650}
+table[aria-label="Environment comparison"]{table-layout:fixed}
+table[aria-label="Environment comparison"] th:first-child{width:20%}
+table[aria-label="Environment comparison"] th:last-child{width:19%}
+#metadata-note{margin-top:.65rem}
+.controls{display:flex;gap:.5rem;flex-wrap:wrap}
+button,input{border:1px solid #a5acc5;background:#fff;border-radius:3px;padding:.38rem .62rem;color:inherit;font:inherit}
+button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button:hover:not(:disabled){background:#f1effa}
+:focus-visible{outline:3px solid #986629;outline-offset:2px}
+.flame-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,21rem)}
+.flame-plot{min-width:0;padding:.55rem .85rem}
+.inspector{padding:.8rem;border-left:1px solid var(--edge);background:#f7f7fb;min-width:0}
+#path,#selection{overflow-wrap:anywhere} #selection{font-weight:680;margin:.6rem 0}
+.legend{display:flex;gap:.5rem 1rem;flex-wrap:wrap;margin:.5rem 0}
+.legend span::before{content:"";display:inline-block;width:.7rem;height:.7rem;margin-right:.35rem;border:1px solid #787c91;background:#c5c7d8}
+.legend .less::before{background:#568ab5}.legend .more::before{background:#d18770}
+dl{display:grid;grid-template-columns:1fr auto;gap:.24rem .5rem;font-size:.87rem;margin:.6rem 0}
+#children{display:grid;gap:.3rem;max-height:17rem;overflow:auto;margin-top:.6rem}
+#children button{text-align:left;overflow-wrap:anywhere;font-size:.8rem}
+#children button[aria-pressed=true]{background:#e3e9fa}
+@media(max-width:780px){.box,.flame-body{grid-template-columns:minmax(0,1fr)}.inspector{border-left:0;border-top:1px solid var(--edge)}}
+@media(max-width:450px){main{padding:1rem .65rem}.content,.head{padding:.6rem}.controls input{width:100%;max-width:100%}table{font-size:.78rem}}
+</style>
+</head>
+<body>
+<header>Benchkeel</header>
+<main>
+  <p class="eyeline">Benchmark comparison</p>
+  <h1 id="benchmark"></h1>
+  <div class="summary" id="summary"><strong id="verdict"></strong><span id="effect" class="numbers"></span><span id="interval" class="numbers"></span></div>
+
+  <div class="box">
+    <section class="frame">
+      <div class="head"><h2>Latency samples</h2><span class="muted">Nanoseconds per operation</span></div>
+      <div class="plot"><canvas id="latency" aria-label="Measured sample distribution" role="img"></canvas></div>
+      <div class="content scroll"><table aria-label="Latency summary"><thead><tr><th>Run</th><th>Samples</th><th>Median</th><th>P95</th></tr></thead><tbody id="latency-table"></tbody></table></div>
+    </section>
+    <section class="frame">
+      <div class="head"><h2>Environment</h2></div>
+      <div class="content scroll"><table aria-label="Environment comparison"><thead><tr><th>Field</th><th>Baseline</th><th>Candidate</th><th>Check</th></tr></thead><tbody id="environment"></tbody></table><p id="metadata-note" class="muted" hidden>The estimate assumes comparable conditions for fields without metadata.</p></div>
+    </section>
+  </div>
+
+  <section class="frame" id="profile" hidden>
+    <div class="head">
+      <h2>Differential CPU flame graph</h2>
+      <div class="controls">
+        <button id="up" type="button">Zoom out</button>
+        <label for="search" hidden>Find frame</label>
+        <input type="search" id="search" aria-label="Find frame" placeholder="Find frame">
+      </div>
+    </div>
+    <div class="flame-body">
+      <div class="flame-plot">
+        <p class="muted" id="path"></p>
+        <div class="legend muted"><span class="less">Lower CPU share</span><span>Similar share</span><span class="more">Higher CPU share</span></div>
+        <canvas id="flame" aria-label="Differential flame graph. Use the stack inspector for keyboard navigation." role="img"></canvas>
+      </div>
+      <div class="inspector">
+        <h3>Stack inspector</h3>
+        <p id="selection" aria-live="polite"></p>
+        <dl id="weights"></dl>
+        <button id="zoom" type="button">Zoom to frame</button>
+        <div id="children" aria-label="Child frames"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="application/json" id="data"><!-- COMPARISON_DATA --></script>
+<script>
+'use strict';
+const report = JSON.parse(document.getElementById('data').textContent);
+const get = (id) => document.getElementById(id);
+const node = (tag,text='') => { const elem=document.createElement(tag); elem.textContent=text; return elem; };
+const value = new Intl.NumberFormat(undefined,{maximumFractionDigits:3});
+const percentFormat = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
+const pct = (n) => (n>0?'+':'') + percentFormat.format(n) + '%';
+const status = {
+  regression:'Regression', improvement:'Improvement', inconclusive:'Inconclusive',
+  incomparable:'Incomparable runs', insufficient_samples:'More samples needed'
+};
+get('benchmark').textContent = report.benchmark;
+get('verdict').textContent = status[report.status];
+get('summary').dataset.status = report.status;
+get('effect').textContent = pct(report.effect_percent) + ' median change';
+get('interval').textContent = report.interval_percent ?
+  '95% interval ' + pct(report.interval_percent.low) + ' to ' + pct(report.interval_percent.high) :
+  'Interval unavailable';
+for (const [label,dist] of [[report.baseline_label,report.baseline],[report.candidate_label,report.candidate]]) {
+  const row = node('tr');
+  for (const part of [label,dist.samples.length,value.format(dist.p50),value.format(dist.p95)]) row.append(node('td',part));
+  get('latency-table').append(row);
+}
+for (const env of report.environment) {
+  const row = node('tr');
+  for (const part of [env.key,env.baseline||'—',env.candidate||'—']) row.append(node('td',part));
+  const check = node('td',env.status==='absent'?'Missing':env.status==='differs'?'Differs':'Match');
+  check.dataset.status=env.status;
+  row.append(check);
+  get('environment').append(row);
+}
+get('metadata-note').hidden = !report.environment.some((field)=>field.status==='absent');
+
+const pair = [report.baseline,report.candidate];
+function surface(canvas,height) {
+  const width = Math.max(180,canvas.getBoundingClientRect().width);
+  const dpr = Math.min(devicePixelRatio,2);
+  canvas.style.height=height+'px';
+  canvas.width=Math.round(width*dpr);
+  canvas.height=Math.round(height*dpr);
+  const ctx=canvas.getContext('2d');
+  ctx.scale(dpr,dpr);
+  ctx.font='12px system-ui';
+  return {ctx,width};
+}
+
+function drawLatency() {
+  const {ctx,width}=surface(get('latency'),132);
+  const samples=pair.flatMap((dist)=>dist.samples);
+  const min=Math.min(...samples), max=Math.max(...samples);
+  const span=(max-min)||Math.max(1,max*.05);
+  const labelWidth=width>470?105:52;
+  const x=(v)=>labelWidth+6+(v-min+span*.05)/(span*1.1)*(width-labelWidth-25);
+  for (let k=0;k<2;k++) {
+    const y=36+42*k;
+    const label=[report.baseline_label,report.candidate_label][k];
+    ctx.fillStyle='#505b73';
+    ctx.fillText(label.length>12 ? label.slice(0,11)+'…' : label,0,y+4,labelWidth);
+    ctx.strokeStyle='#d7dbeb';
+    ctx.beginPath();ctx.moveTo(labelWidth,y);ctx.lineTo(width-12,y);ctx.stroke();
+    ctx.fillStyle=k===0?'#345e9d':'#a84f69';
+    for (const [i,sample] of pair[k].samples.entries()) {
+      ctx.beginPath();ctx.arc(x(sample),y+(i%5-2)*3,3,0,2*Math.PI);ctx.fill();
+    }
+    ctx.fillRect(x(pair[k].p50)-1,y-13,2,26);
+  }
+  ctx.fillStyle='#505b73';
+  ctx.fillText(value.format(min),labelWidth,119);
+  const end=value.format(max);
+  ctx.fillText(end,width-12-ctx.measureText(end).width,119);
+}
+drawLatency();
+
+if (report.flame) {
+  get('profile').hidden=false;
+  const root=report.flame.root;
+  let current=root,selected=root,hits=[];
+  const parents=new WeakMap();
+  const walk=(frame) => {
+    for (const child of frame.children??[]) { parents.set(child,frame);walk(child); }
+  };
+  walk(root);
+  const baseline=(frame)=>100*frame.baseline_inclusive_ns/root.baseline_inclusive_ns;
+  const candidate=(frame)=>100*frame.candidate_inclusive_ns/root.candidate_inclusive_ns;
+  const weight=(frame)=>baseline(frame)+candidate(frame);
+  const delta=(frame)=>candidate(frame)-baseline(frame);
+  const canvas=get('flame');
+  const names=(frame)=> {
+    const parts=[];
+    while(frame){parts.unshift(frame.name);frame=parents.get(frame);}
+    return parts.join(' › ');
+  };
+  const label=(key,val)=>get('weights').append(node('dt',key),node('dd',val));
+  function choose(frame) {
+    selected=frame;
+    const details=get('weights');
+    details.replaceChildren();
+    get('selection').textContent=frame.name;
+    label('Baseline inclusive',value.format(baseline(frame))+'%');
+    label('Candidate inclusive',value.format(candidate(frame))+'%');
+    label('CPU share change',(delta(frame)>0?'+':'')+value.format(delta(frame))+' pp');
+    label('Baseline self',value.format(frame.baseline_self_ns/1e6)+' ms');
+    label('Candidate self',value.format(frame.candidate_self_ns/1e6)+' ms');
+    get('zoom').disabled=selected===current || !selected.children?.length;
+    for (const child of get('children').children) child.setAttribute('aria-pressed',String(child.title===names(frame)));
+  }
+  function paint(updateList=true) {
+    const {ctx,width}=surface(canvas,315);
+    const query=get('search').value.toLowerCase().trim();
+    hits=[];
+    get('path').textContent=names(current);
+    get('up').disabled=current===root;
+    const render=(frame,left,w,depth)=>{
+      if (depth>=13 || w<1.3) return;
+      const y=290-depth*22;
+      const amount=delta(frame);
+      const match=!query||frame.name.toLowerCase().includes(query);
+      const saturation=Math.min(1,Math.abs(amount)/15);
+      ctx.fillStyle=Math.abs(amount)<.1?'#c5c7d8':amount<0?
+        `rgba(39,105,158,${.38+.45*saturation})`:`rgba(190,79,48,${.38+.45*saturation})`;
+      ctx.globalAlpha=match?1:.24;
+      ctx.fillRect(left,y,w-1,20);
+      ctx.globalAlpha=1;
+      if (w>29) {
+        ctx.save();ctx.beginPath();ctx.rect(left+3,y,w-6,20);ctx.clip();
+        ctx.fillStyle='#18233e';ctx.fillText(frame.name,left+4,y+14);ctx.restore();
+      }
+      hits.push({frame,left,right:left+w,top:y,bottom:y+20});
+      let offset=left;
+      const total=weight(frame);
+      for (const child of frame.children??[]) {
+        const sub=w*weight(child)/total;
+        render(child,offset,sub,depth+1);
+        offset+=sub;
+      }
+    };
+    render(current,0,width,0);
+    if (!updateList) return;
+    const list=get('children');
+    list.replaceChildren();
+    const found=[];
+    if (query) {
+      const pending=[current];
+      while(pending.length && found.length<90) {
+        const frame=pending.pop();
+        if(frame!==current && frame.name.toLowerCase().includes(query)) found.push(frame);
+        pending.push(...(frame.children??[]));
+      }
+    } else {
+      found.push(...(current.children??[]).slice().sort((a,b)=>weight(b)-weight(a)).slice(0,90));
+    }
+    for (const frame of found) {
+      const button=node('button',frame.name+' · '+(delta(frame)>0?'+':'')+value.format(delta(frame))+' pp');
+      button.type='button';
+      button.title=names(frame);
+      button.addEventListener('click',()=>choose(frame));
+      list.append(button);
+    }
+    if (query && !found.length) list.append(node('p','No matching frames.'));
+    choose(selected);
+  }
+  canvas.addEventListener('click',(event)=>{
+    const rect=canvas.getBoundingClientRect();
+    const x=event.clientX-rect.left,y=event.clientY-rect.top;
+    const hit=hits.find((h)=>h.left<=x&&x<h.right&&h.top<=y&&y<h.bottom);
+    if(hit) choose(hit.frame);
+  });
+  get('zoom').addEventListener('click',()=>{current=selected;paint();});
+  get('up').addEventListener('click',()=>{current=parents.get(current)||root;selected=current;paint();});
+  get('search').addEventListener('input',()=>paint());
+  addEventListener('resize',()=>{drawLatency();paint(false);});
+  paint();
+} else {
+  addEventListener('resize',drawLatency);
+}
+</script>
+</body>
+</html>
